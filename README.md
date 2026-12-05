@@ -10,8 +10,8 @@ performed.
 The project is a demonstration of:
 
 - a clean **MVC architecture** enforced by module boundaries,
-- three **generic data structures implemented from scratch**
-  (`LinkedList`, `Queue`, `Stack`) that drive all core logic,
+- four **generic data structures implemented from scratch**
+  (`Array`, `LinkedList`, `Queue`, `Stack`) that drive all core logic,
 - classic **graph algorithms** (BFS closure, DFS with three-state coloring
   for cycle detection),
 - **atomic, plan-then-commit** state management,
@@ -262,7 +262,8 @@ src/
 ├── main.rs                     binary entry point (wires the layers)
 ├── lib.rs                      crate root / module tree
 ├── errors.rs                   AppError shared by all layers
-├── data_structures/            the three hand-written generic collections
+├── data_structures/            the four hand-written generic collections
+│   ├── array.rs                contiguous growing buffer (backs the stack)
 │   ├── linked_list.rs
 │   ├── queue.rs
 │   └── stack.rs
@@ -301,13 +302,16 @@ The composition root `main.rs` loads the registry, builds
 `PackageManager` (Model + Controller) and hands it to `CommandInterface`
 (View).
 
-## The three hand-written data structures
+## The four hand-written data structures
 
-All three are generic (`LinkedList<T>`, `Queue<T>`, `Stack<T>`), grow
-without a fixed capacity, are built from `Box`-allocated nodes, and use no
-`unsafe`. The standard library's `Vec` (as a core-state replacement),
-`std::collections::LinkedList`, `VecDeque`, `HashMap`, `HashSet`,
-`BTreeMap` and `BTreeSet` are deliberately not used in the core logic.
+All four are generic (`Array<T>`, `LinkedList<T>`, `Queue<T>`, `Stack<T>`)
+and grow without a fixed capacity. `LinkedList` and `Queue` are built from
+`Box`-allocated nodes; `Stack` is backed by `Array`, a hand-written
+contiguous buffer - the project's single deliberate use of `unsafe` (raw
+pointer + allocator API), isolated in one reviewed module. The standard
+library's `Vec` (as a core-state replacement), `std::collections::LinkedList`,
+`VecDeque`, `HashMap`, `HashSet`, `BTreeMap` and `BTreeSet` are deliberately
+not used in the core logic.
 
 ### `LinkedList<T>` (singly linked, head only)
 
@@ -340,7 +344,7 @@ without a fixed capacity, are built from `Box`-allocated nodes, and use no
   operations – better than a naive O(n) `push_back` on a head-only linked
   list, and still 100% safe Rust with no tail pointer.
 
-### `Stack<T>` (LIFO)
+### `Stack<T>` (LIFO, backed by `Array<T>`)
 
 - **Where it is used:** the depth-first cycle detection in
   `DependencyResolver::ensure_acyclic`. Two stacks run in lock-step: a
@@ -352,6 +356,22 @@ without a fixed capacity, are built from `Box`-allocated nodes, and use no
 - **Why:** DFS with explicit traversal state is the standard way to detect
   directed cycles, and keeping the path in a stack means the cycle path is
   available exactly when the cycle is found, with no parent-map bookkeeping.
+- **Backing store:** the hand-written `Array<T>` (see below): `push` is
+  amortised O(1) (occasionally the buffer doubles and every element moves
+  once), `pop` / `peek` are O(1) on the last slot, and there is one
+  allocation per doubling instead of one heap node per element.
+
+### `Array<T>` (contiguous buffer, backs the stack)
+
+- A hand-written dynamic array in the spirit of `std::vec::Vec`: a raw
+  pointer plus `len` / `capacity`. When `push` finds the buffer full, the
+  capacity doubles (4 -> 8 -> 16 -> ...); growth uses `alloc` for the first
+  allocation and `realloc` afterwards, moving every element once.
+- Soundness: only slots below `len` are ever touched; `pop` moves a value
+  out of that range before it can be reached again; `Drop` runs every
+  element's destructor before freeing the buffer; `Index` bounds-checks.
+  Zero-sized element types are unsupported (allocating a zero-size layout
+  is UB) - irrelevant here, as stacks hold `String`s and DFS frames.
 
 ## Cycle detection in short
 
@@ -388,7 +408,7 @@ installed packages, D = package degree):
 | `LinkedList::push_back` | O(n) | no tail pointer (see above) |
 | `LinkedList::remove_first_where` | O(n) | walk + unlink |
 | `Queue::enqueue` / `dequeue` | O(1) amortised | two-stack construction |
-| `Stack::push` / `pop` | O(1) | head-only |
+| `Stack::push` / `pop` | push O(1) amortised, pop O(1) | contiguous `Array`, doubling growth |
 | BFS closure (`reachable_closure`) | O(n·(n + e)) | each `visited.contains` is a list scan |
 | DFS cycle check (`ensure_acyclic`) | O(n·(n + e)) | `path.contains` / `done.contains` are list scans |
 | `plan_install` | O(n·(n + e)) | BFS + DFS + one pass over the closure |

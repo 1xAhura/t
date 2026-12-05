@@ -1,62 +1,62 @@
-//! A generic LIFO stack implemented from scratch with `Box`-allocated nodes.
+//! A generic LIFO stack implemented from scratch on top of the hand-written
+//! [`Array`] (`super::array::Array`), a contiguous buffer that doubles its
+//! capacity when full.
 //!
-//! All operations are O(1) because they only touch the top link. In this
-//! project the stack drives the depth-first cycle detection in
+//! ## Why an `Array` backing instead of `Box` nodes?
+//!
+//! A stack only ever touches one end, which is exactly the access pattern a
+//! contiguous buffer serves best: `push` writes into the next free slot,
+//! `pop` and `peek` read the last slot - both O(1), with one allocation per
+//! doubling instead of one heap node per element, and all elements sitting
+//! side by side in memory. The trade-off is that `push` is amortised O(1):
+//! occasionally the buffer is full, its capacity doubles, and every element
+//! moves once into the new buffer.
+//!
+//! In this project the stack drives the depth-first cycle detection in
 //! [`crate::controller::dependency_resolver::DependencyResolver`]: every frame
 //! on the stack is a package whose dependencies are currently being explored,
 //! so the stack contents form the current traversal path. A dependency that is
 //! already on the stack means a cycle, and the stack is also popped to rebuild
 //! the human-readable cycle path for the error message.
 
-struct Node<T> {
-    value: T,
-    next: Option<Box<Node<T>>>,
-}
+use super::array::Array;
 
 pub struct Stack<T> {
-    top: Option<Box<Node<T>>>,
-    len: usize,
+    items: Array<T>,
 }
 
 impl<T> Stack<T> {
     /// Creates an empty stack.
     pub fn new() -> Self {
         Stack {
-            top: None,
-            len: 0,
+            items: Array::new(),
         }
     }
 
-    /// Pushes a value on top. O(1).
+    /// Pushes a value on top. Amortised O(1): when the buffer is full, its
+    /// capacity doubles and every element moves once into the new buffer.
     pub fn push(&mut self, value: T) {
-        self.top = Some(Box::new(Node {
-            value,
-            next: self.top.take(),
-        }));
-        self.len += 1;
+        self.items.push(value);
     }
 
     /// Removes and returns the top value, or `None` when empty. O(1).
     pub fn pop(&mut self) -> Option<T> {
-        let top = self.top.take()?;
-        self.top = top.next;
-        self.len -= 1;
-        Some(top.value)
+        self.items.pop()
     }
 
     /// Returns a shared reference to the top value without removing it. O(1).
     pub fn peek(&self) -> Option<&T> {
-        self.top.as_ref().map(|node| &node.value)
+        self.items.top()
     }
 
     /// Returns `true` if the stack holds no values.
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.items.is_empty()
     }
 
-    /// Number of stored values. O(1): the length is maintained eagerly.
+    /// Number of stored values. O(1).
     pub fn len(&self) -> usize {
-        self.len
+        self.items.len()
     }
 
     /// Returns `true` if the stack contains a value equal to `value`.
@@ -71,7 +71,8 @@ impl<T> Stack<T> {
     /// Iterates from the top of the stack towards the bottom.
     pub fn iter(&self) -> Iter<'_, T> {
         Iter {
-            next: self.top.as_deref(),
+            items: &self.items,
+            next_index: self.items.len(),
         }
     }
 }
@@ -82,18 +83,30 @@ impl<T> Default for Stack<T> {
     }
 }
 
+impl<T: std::fmt::Debug> std::fmt::Debug for Stack<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Printed top first, matching the order of `iter`.
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
 /// Iterator over shared references, in top-to-bottom order.
 pub struct Iter<'a, T> {
-    next: Option<&'a Node<T>>,
+    items: &'a Array<T>,
+    /// Index of the next element to yield; counts down from `len` to 0.
+    /// Index `len - 1` is the top of the stack, index `0` the bottom.
+    next_index: usize,
 }
 
 impl<'a, T> Iterator for Iter<'a, T> {
     type Item = &'a T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let node = self.next?;
-        self.next = node.next.as_deref();
-        Some(&node.value)
+        if self.next_index == 0 {
+            return None;
+        }
+        self.next_index -= 1;
+        Some(&self.items[self.next_index])
     }
 }
 
@@ -141,5 +154,34 @@ mod tests {
         stack.push(String::from("b"));
         assert!(stack.contains(&String::from("a")));
         assert!(!stack.contains(&String::from("x")));
+    }
+
+    #[test]
+    fn grow_reallocs_and_keeps_lifo_order() {
+        // Capacity starts at 0 and doubles 4 -> 8 -> ... -> 128, so this
+        // exercises the first `alloc` inside `Array::grow` plus every later
+        // `realloc` move of the whole buffer.
+        let mut stack = Stack::new();
+        for value in 0..100i32 {
+            stack.push(value);
+        }
+        assert_eq!(stack.len(), 100);
+        for expected in (0..100i32).rev() {
+            assert_eq!(stack.pop(), Some(expected));
+        }
+        assert_eq!(stack.pop(), None);
+    }
+
+    #[test]
+    fn strings_move_in_and_out_safely() {
+        // `String` owns heap memory, so this exercises `Array`'s `Drop`
+        // (destructors for live elements) and the move out of the buffer.
+        let mut stack = Stack::new();
+        stack.push(String::from("bottom"));
+        stack.push(String::from("top"));
+        assert_eq!(stack.pop(), Some(String::from("top")));
+        assert_eq!(stack.peek(), Some(&String::from("bottom")));
+        assert_eq!(stack.pop(), Some(String::from("bottom")));
+        assert!(stack.pop().is_none());
     }
 }

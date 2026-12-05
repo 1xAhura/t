@@ -5,8 +5,8 @@
 //! * [`model`] - application state (registry, installed packages, history)
 //! * [`controller`] - dependency resolution, planning, committing, history
 //! * [`view`] - interactive terminal interface
-//! * [`data_structures`] - the three hand-written generic collections
-//!   (`LinkedList`, `Queue`, `Stack`) used throughout the core logic
+//! * [`data_structures`] - the hand-written generic collections
+//!   (`Array`, `LinkedList`, `Queue`, `Stack`) used throughout the core logic
 //! * [`manifest`] - JSON manifest parsing for the bonus feature
 //! * [`errors`] - the shared application error type
 //!
