@@ -12,7 +12,7 @@ The project is a demonstration of:
 - a clean **MVC architecture** enforced by module boundaries,
 - four **generic data structures implemented from scratch**
   (`Array`, `LinkedList`, `Queue`, `Stack`) that drive all core logic,
-- classic **graph algorithms** (BFS closure, DFS with three-state coloring
+- classic **graph algorithms** (BFS reachable_packages, DFS with three-state coloring
   for cycle detection),
 - **atomic, plan-then-commit** state management,
 - idiomatic Rust: custom error types, no `unsafe`, no `unwrap()` in
@@ -274,7 +274,7 @@ src/
 │   ├── installed_store.rs      InstalledStore (owns installed state)
 │   └── history.rs              CommandHistory (successful commands)
 ├── controller/                 Controller: algorithms and coordination
-│   ├── dependency_resolver.rs  BFS closure, DFS cycle detection, planning
+│   ├── dependency_resolver.rs  BFS reachable_packages, DFS cycle detection, planning
 │   └── package_manager.rs      plan/commit coordination + history
 ├── view/                       View: terminal I/O only
 │   └── command_interface.rs    CommandInterface (prompt, parsing, previews)
@@ -331,8 +331,8 @@ not used in the core logic.
 
 ### `Queue<T>` (FIFO, built from two stacks)
 
-- **Where it is used:** the breadth-first dependency closure in
-  `DependencyResolver::reachable_closure` – the installation order of
+- **Where it is used:** the breadth-first dependency reachable_packages in
+  `DependencyResolver::collect_reachable_packages` – the installation order of
   `install`, `install-json` and `install-file`, and the "what must stay"
   computation of `remove`.
 - **Why:** BFS is *the* natural algorithm for "install roots first, then
@@ -409,10 +409,10 @@ installed packages, D = package degree):
 | `LinkedList::remove_first_where` | O(n) | walk + unlink |
 | `Queue::enqueue` / `dequeue` | O(1) amortised | two-stack construction |
 | `Stack::push` / `pop` | push O(1) amortised, pop O(1) | contiguous `Array`, doubling growth |
-| BFS closure (`reachable_closure`) | O(n·(n + e)) | each `visited.contains` is a list scan |
+| BFS reachable_packages (`collect_reachable_packages`) | O(n·(n + e)) | each `visited.contains` is a list scan |
 | DFS cycle check (`ensure_acyclic`) | O(n·(n + e)) | `path.contains` / `done.contains` are list scans |
-| `plan_install` | O(n·(n + e)) | BFS + DFS + one pass over the closure |
-| `plan_remove` | O(k·(n + e)) | closure of remaining directs + reject scan |
+| `plan_install` | O(n·(n + e)) | BFS + DFS + one pass over the reachable_packages |
+| `plan_remove` | O(k·(n + e)) | reachable_packages of remaining directs + reject scan |
 | `commit_install` / `commit_remove` | O(p·k) | p packages added/removed, each O(k) on the store |
 | `CommandHistory::record` | O(1) | push front |
 | Manifest parsing | O(m²) | m requested names, first-occurrence dedup scan |

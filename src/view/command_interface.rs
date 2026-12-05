@@ -101,9 +101,7 @@ impl<'m> CommandInterface<'m> {
         self.show_install_preview(&plan);
         match self.confirm("Proceed with installation?") {
             Confirmation::Confirmed => {
-                let outcome = self
-                    .manager
-                    .commit_install(plan, HistoryKind::Install);
+                let outcome = self.manager.commit_install(plan, HistoryKind::Install);
                 self.show_install_result(&outcome);
             }
             Confirmation::Cancelled => {
@@ -178,8 +176,7 @@ impl<'m> CommandInterface<'m> {
     fn command_install_json(&mut self, rest: &str) {
         if rest.is_empty() {
             let error = AppError::InvalidCommand {
-                message: "Invalid usage; expected: install-json <manifest-json>"
-                    .to_string(),
+                message: "Invalid usage; expected: install-json <manifest-json>".to_string(),
             };
             return self.show_error(&error);
         }
@@ -202,8 +199,7 @@ impl<'m> CommandInterface<'m> {
             [path] => path,
             _ => {
                 let error = AppError::InvalidCommand {
-                    message: "Invalid usage; expected: install-file [path]"
-                        .to_string(),
+                    message: "Invalid usage; expected: install-file [path]".to_string(),
                 };
                 return self.show_error(&error);
             }
@@ -218,11 +214,7 @@ impl<'m> CommandInterface<'m> {
     /// Shared manifest installation workflow for `install-json` and
     /// `install-file` (assignment section 9.3: both commands reuse one
     /// engine, only the history kind differs).
-    fn run_manifest_install(
-        &mut self,
-        manifest: Manifest,
-        kind: HistoryKind,
-    ) {
+    fn run_manifest_install(&mut self, manifest: Manifest, kind: HistoryKind) {
         if manifest.is_empty() {
             // Empty manifest: message only - no confirmation, no state
             // change, no history entry.
@@ -303,12 +295,8 @@ impl<'m> CommandInterface<'m> {
             println!("The following packages will be installed:");
             for target in plan.to_install() {
                 let role = match target.mode() {
-                    crate::model::installed_package::InstallMode::Direct => {
-                        "(directly requested)"
-                    }
-                    crate::model::installed_package::InstallMode::Dependency => {
-                        "(dependency)"
-                    }
+                    crate::model::installed_package::InstallMode::Direct => "(directly requested)",
+                    crate::model::installed_package::InstallMode::Dependency => "(dependency)",
                 };
                 println!("  {} {role}", target.name());
             }
@@ -331,24 +319,21 @@ impl<'m> CommandInterface<'m> {
     fn show_remove_preview(&self, plan: &RemovePlan) {
         println!("Removal plan for: {}", plan.target());
         println!("The following packages will be removed:");
-        for name in plan.removal() {
+        for name in plan.packages_to_remove() {
             println!("  {name}");
         }
-        if plan.staying().is_empty() {
+        if plan.packages_to_keep().is_empty() {
             println!("No packages will remain installed.");
         } else {
             println!("The following packages will remain installed:");
-            for name in plan.staying() {
+            for name in plan.packages_to_keep() {
                 println!("  {name}");
             }
         }
     }
 
     /// Success message after a committed installation.
-    fn show_install_result(
-        &self,
-        outcome: &crate::controller::package_manager::InstallOutcome,
-    ) {
+    fn show_install_result(&self, outcome: &crate::controller::package_manager::InstallOutcome) {
         if outcome.promoted > 0 {
             println!(
                 "Promoted {} package(s) to direct installation.",
@@ -411,9 +396,7 @@ fn require_single_argument(command: &str, rest: &str) -> Result<String, AppError
             message: format!("Invalid usage; expected: {command} <package>"),
         }),
         _ => Err(AppError::InvalidCommand {
-            message: format!(
-                "Invalid usage; {command} takes exactly one package name"
-            ),
+            message: format!("Invalid usage; {command} takes exactly one package name"),
         }),
     }
 }
@@ -462,9 +445,8 @@ mod tests {
 
     #[test]
     fn split_command_keeps_json_payload_intact() {
-        let (command, rest) = split_command(
-            "install-json {\"dependencies\": [\"ui\", \"logger\"]}",
-        );
+        let (command, rest) =
+            split_command("install-json {\"dependencies\": [\"ui\", \"logger\"]}");
         assert_eq!(command, "install-json");
         assert_eq!(rest, "{\"dependencies\": [\"ui\", \"logger\"]}");
     }

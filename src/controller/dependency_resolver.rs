@@ -1,5 +1,5 @@
-//! Controller: dependency graph algorithms (BFS closure, DFS cycle detection,
-//! removal planning).
+//! Controller: dependency graph algorithms (BFS reachable_packages, DFS cycle detection,
+//! packages_to_remove planning).
 
 use crate::data_structures::linked_list::{Iter, LinkedList};
 use crate::data_structures::queue::Queue;
@@ -85,17 +85,17 @@ impl InstallPlan {
     }
 }
 
-/// The complete change set for a removal, computed BEFORE any state is
+/// The complete change set for a packages_to_remove, computed BEFORE any state is
 /// modified.
 #[derive(Debug)]
 pub struct RemovePlan {
     /// The directly installed package the user asked to remove.
     pub(crate) target: String,
-    /// The target plus every dependency that becomes unused. In removal
+    /// The target plus every dependency that becomes unused. In packages_to_remove
     /// order (target first, then installation order).
-    pub(crate) removal: LinkedList<String>,
+    pub(crate) packages_to_remove: LinkedList<String>,
     /// Installed packages that will remain, in installation order.
-    pub(crate) staying: LinkedList<String>,
+    pub(crate) packages_to_keep: LinkedList<String>,
 }
 
 impl RemovePlan {
@@ -105,13 +105,13 @@ impl RemovePlan {
     }
 
     /// Everything that will be removed (target included).
-    pub fn removal(&self) -> &LinkedList<String> {
-        &self.removal
+    pub fn packages_to_remove(&self) -> &LinkedList<String> {
+        &self.packages_to_remove
     }
 
     /// Everything that will remain installed.
-    pub fn staying(&self) -> &LinkedList<String> {
-        &self.staying
+    pub fn packages_to_keep(&self) -> &LinkedList<String> {
+        &self.packages_to_keep
     }
 }
 
@@ -156,7 +156,7 @@ impl<'a> DependencyResolver<'a> {
     /// `A -> C -> D`) are collected exactly once. An unknown package - a
     /// requested root or any transitive dependency such as `broken -> ghost`
     /// - aborts the traversal with [`AppError::PackageNotFound`].
-    fn reachable_closure(
+    fn collect_reachable_packages(
         &self,
         roots: impl IntoIterator<Item = String>,
     ) -> Result<LinkedList<String>, AppError> {
@@ -174,12 +174,12 @@ impl<'a> DependencyResolver<'a> {
             }
         }
         while let Some(current) = queue.dequeue() {
-            let definition = self
-                .registry
-                .lookup(&current)
-                .ok_or_else(|| AppError::PackageNotFound {
-                    name: current.clone(),
-                })?;
+            let definition =
+                self.registry
+                    .lookup(&current)
+                    .ok_or_else(|| AppError::PackageNotFound {
+                        name: current.clone(),
+                    })?;
             for dependency in definition.dependencies() {
                 // Dangling dependency names (like `ghost` in the example
                 // registry) fail here, before anything is planned.
@@ -189,7 +189,7 @@ impl<'a> DependencyResolver<'a> {
                     });
                 }
                 if !visited.contains(dependency) {
-                    // One clone per newly discovered package: the closure
+                    // One clone per newly discovered package: the reachable_packages
                     // must own its names because the plan is returned to the
                     // caller.
                     visited.push_back(dependency.clone());
@@ -226,12 +226,12 @@ impl<'a> DependencyResolver<'a> {
             if done.contains(start) {
                 continue;
             }
-            let definition = self
-                .registry
-                .lookup(start)
-                .ok_or_else(|| AppError::PackageNotFound {
-                    name: start.clone(),
-                })?;
+            let definition =
+                self.registry
+                    .lookup(start)
+                    .ok_or_else(|| AppError::PackageNotFound {
+                        name: start.clone(),
+                    })?;
             let mut frames: Stack<DfsFrame<'_>> = Stack::new();
             // `path` is the Visiting set and the current traversal path in
             // one structure: bottom = DFS root, top = node being expanded.
@@ -256,12 +256,11 @@ impl<'a> DependencyResolver<'a> {
                         }
                         if !done.contains(dependency) {
                             // Unvisited: descend into it (mark it Visiting).
-                            let child = self
-                                .registry
-                                .lookup(dependency)
-                                .ok_or_else(|| AppError::PackageNotFound {
+                            let child = self.registry.lookup(dependency).ok_or_else(|| {
+                                AppError::PackageNotFound {
                                     name: dependency.clone(),
-                                })?;
+                                }
+                            })?;
                             path.push(dependency.clone());
                             frames.push(DfsFrame {
                                 name: dependency.clone(),
@@ -324,13 +323,13 @@ impl<'a> DependencyResolver<'a> {
         roots: &[String],
         installed: &InstalledStore,
     ) -> Result<InstallPlan, AppError> {
-        // Step 1: the closure BFS validates existence of roots and of every
+        // Step 1: the reachable_packages BFS validates existence of roots and of every
         // transitive dependency.
-        let closure = self.reachable_closure(roots.iter().cloned())?;
-        // Step 2: the DFS validates that the closure is acyclic.
-        let closure_names: Vec<String> = closure.iter().cloned().collect();
-        self.ensure_acyclic(&closure_names)?;
-        // Step 3: split the closure into new packages, already-installed
+        let reachable_packages = self.collect_reachable_packages(roots.iter().cloned())?;
+        // Step 2: the DFS validates that the reachable_packages is acyclic.
+        let reachable_packages_names: Vec<String> = reachable_packages.iter().cloned().collect();
+        self.ensure_acyclic(&reachable_packages_names)?;
+        // Step 3: split the reachable_packages into new packages, already-installed
         // packages and promotions.
         let mut plan = InstallPlan {
             roots: LinkedList::new(),
@@ -341,7 +340,7 @@ impl<'a> DependencyResolver<'a> {
         for root in roots {
             plan.roots.push_back(root.clone());
         }
-        for name in closure.iter() {
+        for name in reachable_packages.iter() {
             let is_root = roots.iter().any(|root| root == name);
             match installed.mode_of(name) {
                 None => {
@@ -377,14 +376,14 @@ impl<'a> DependencyResolver<'a> {
         Ok(plan)
     }
 
-    /// Plans the removal of a directly installed package plus every
+    /// Plans the packages_to_remove of a directly installed package plus every
     /// dependency that becomes unused.
     ///
     /// The plan is based on the complete remaining dependency graph
     /// (assignment rule 7.3): first every package that will REMAIN is
     /// collected (the remaining direct packages plus their full transitive
-    /// dependency closure), then everything installed that is not in that
-    /// set is scheduled for removal. Shared dependencies stay installed
+    /// dependency reachable_packages), then everything installed that is not in that
+    /// set is scheduled for packages_to_remove. Shared dependencies stay installed
     /// because a remaining direct package still reaches them.
     pub fn plan_remove(
         &self,
@@ -404,7 +403,7 @@ impl<'a> DependencyResolver<'a> {
             });
         }
 
-        // Every direct package that will remain after this removal (the
+        // Every direct package that will remain after this packages_to_remove (the
         // target itself is excluded).
         let mut remaining_directs = LinkedList::new();
         for package in installed.iter() {
@@ -414,26 +413,25 @@ impl<'a> DependencyResolver<'a> {
         }
 
         // What must stay: the remaining direct packages plus their complete
-        // transitive dependency closure in the registry graph.
-        let stays = self.reachable_closure(remaining_directs)?;
+        // transitive dependency reachable_packages in the registry graph.
+        let packages_to_keep = self.collect_reachable_packages(remaining_directs)?;
 
         // Rule: another package that will REMAIN may not depend on the
-        // target. Packages outside `stays` are removed themselves, so their
-        // dependencies do not block the removal.
+        // target. Packages outside `packages_to_keep` are removed themselves, so their
+        // dependencies do not block the packages_to_remove.
         for package in installed.iter() {
-            if package.name() == name
-                || !stays.iter().any(|item| item == package.name())
+            if package.name() == name || !packages_to_keep.iter().any(|item| item == package.name())
             {
                 continue;
             }
             // Installed packages are always defined in the registry; the
             // error branch is a defensive guard for inconsistent stores.
-            let definition: &PackageDefinition = self
-                .registry
-                .lookup(package.name())
-                .ok_or_else(|| AppError::PackageNotFound {
-                    name: package.name().to_string(),
-                })?;
+            let definition: &PackageDefinition =
+                self.registry
+                    .lookup(package.name())
+                    .ok_or_else(|| AppError::PackageNotFound {
+                        name: package.name().to_string(),
+                    })?;
             if definition.dependencies().iter().any(|dep| dep == name) {
                 return Err(AppError::RemovalNotAllowed {
                     name: name.to_string(),
@@ -444,23 +442,23 @@ impl<'a> DependencyResolver<'a> {
 
         // Split the installed store: anything the remaining graph does not
         // reach is now unused and is removed together with the target.
-        let mut removal = LinkedList::new();
-        removal.push_back(name.to_string());
-        let mut staying = LinkedList::new();
+        let mut packages_to_remove = LinkedList::new();
+        packages_to_remove.push_back(name.to_string());
+        let mut packages_to_keep = LinkedList::new();
         for package in installed.iter() {
             if package.name() == name {
                 continue;
             }
-            if stays.iter().any(|item| item == package.name()) {
-                staying.push_back(package.name().to_string());
+            if packages_to_keep.iter().any(|item| item == package.name()) {
+                packages_to_keep.push_back(package.name().to_string());
             } else {
-                removal.push_back(package.name().to_string());
+                packages_to_remove.push_back(package.name().to_string());
             }
         }
         Ok(RemovePlan {
             target: name.to_string(),
-            removal,
-            staying,
+            packages_to_remove,
+            packages_to_keep,
         })
     }
 }

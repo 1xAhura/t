@@ -39,8 +39,7 @@ const SHARED_REGISTRY: &str = r#"{
 
 /// Builds a manager over an in-memory registry given as JSON text.
 fn manager_from_json(text: &str) -> PackageManager {
-    let registry = PackageRegistry::from_json(text)
-        .expect("test registry JSON must be valid");
+    let registry = PackageRegistry::from_json(text).expect("test registry JSON must be valid");
     PackageManager::new(registry)
 }
 
@@ -84,14 +83,14 @@ fn scenario_1_install_installs_all_dependency_levels() {
         .map(|target| target.name())
         .collect();
     // BFS order: root first, then dependencies level by level, `core` once.
-    assert_eq!(
-        names,
-        vec!["app", "ui", "net", "core", "utils", "z"]
-    );
+    assert_eq!(names, vec!["app", "ui", "net", "core", "utils", "z"]);
     manager.commit_install(plan, HistoryKind::Install);
     // Root is direct, every dependency is dependency-mode.
     // Root is direct, every dependency is dependency-mode.
-    assert_eq!(manager.installed().mode_of("app"), Some(InstallMode::Direct));
+    assert_eq!(
+        manager.installed().mode_of("app"),
+        Some(InstallMode::Direct)
+    );
     for name in ["ui", "net", "core", "utils", "z"] {
         assert_eq!(
             manager.installed().mode_of(name),
@@ -147,7 +146,11 @@ fn scenario_3_shared_dependency_appears_exactly_once() {
     assert_eq!(d_count, 1, "shared dependency must be planned once");
     manager.commit_install(plan, HistoryKind::Install);
     // The store holds exactly one `d` (a second add is rejected by the store).
-    let d_count = manager.installed().iter().filter(|package| package.name() == "d").count();
+    let d_count = manager
+        .installed()
+        .iter()
+        .filter(|package| package.name() == "d")
+        .count();
     assert_eq!(d_count, 1);
 }
 
@@ -162,7 +165,10 @@ fn scenario_4_reinstall_of_direct_package_is_a_no_op() {
     let before = snapshot(&manager);
 
     let plan = manager.plan_install(&roots(&["app"])).expect("plan ok");
-    assert!(plan.is_no_op(), "reinstalling a direct package must be a no-op");
+    assert!(
+        plan.is_no_op(),
+        "reinstalling a direct package must be a no-op"
+    );
     // The View would print a message and never commit; emulate that by
     // dropping the plan.
     drop(plan);
@@ -189,10 +195,7 @@ fn scenario_5_install_promotes_dependency_to_direct() {
     let before = snapshot(&manager);
     manager.commit_install(plan, HistoryKind::Install);
 
-    assert_eq!(
-        manager.installed().mode_of("ui"),
-        Some(InstallMode::Direct)
-    );
+    assert_eq!(manager.installed().mode_of("ui"), Some(InstallMode::Direct));
     // Nothing else changed - no dependency was reinstalled or removed.
     let after: Vec<(String, InstallMode)> = snapshot(&manager)
         .into_iter()
@@ -240,7 +243,9 @@ fn scenario_7_removal_of_required_package_is_rejected() {
     install_confirmed(&mut manager, &["core"]);
     install_confirmed(&mut manager, &["ui"]);
 
-    let error = manager.plan_remove("core").expect_err("core is required by ui");
+    let error = manager
+        .plan_remove("core")
+        .expect_err("core is required by ui");
     match error {
         AppError::RemovalNotAllowed { name, reason } => {
             assert_eq!(name, "core");
@@ -260,10 +265,14 @@ fn scenario_8_removal_cascades_to_unused_dependencies() {
     install_confirmed(&mut manager, &["a"]);
 
     let plan = manager.plan_remove("a").expect("removal plan ok");
-    let removed: Vec<&str> = plan.removal().iter().map(String::as_str).collect();
+    let removed: Vec<&str> = plan
+        .packages_to_remove()
+        .iter()
+        .map(String::as_str)
+        .collect();
     // a, b, c, d become unused together (assignment rule 7.3 example).
     assert_eq!(removed, vec!["a", "b", "c", "d"]);
-    assert!(plan.staying().is_empty());
+    assert!(plan.packages_to_keep().is_empty());
 
     manager.commit_remove(plan);
     assert!(manager.installed().is_empty());
@@ -280,8 +289,12 @@ fn scenario_9_shared_dependency_survives_removal() {
     install_confirmed(&mut manager, &["e"]);
 
     let plan = manager.plan_remove("a").expect("removal plan ok");
-    let removed: Vec<&str> = plan.removal().iter().map(String::as_str).collect();
-    let staying: Vec<&str> = plan.staying().iter().map(String::as_str).collect();
+    let removed: Vec<&str> = plan
+        .packages_to_remove()
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let staying: Vec<&str> = plan.packages_to_keep().iter().map(String::as_str).collect();
     // `d` is still required by the remaining direct package `e`; the staying
     // list follows installation order (d was installed before e).
     assert_eq!(removed, vec!["a", "b", "c"]);
@@ -405,9 +418,7 @@ fn scenario_16_cancelled_installation_keeps_state_unchanged() {
 
     // The View builds the plan, shows the preview, asks y/n - and the user
     // answers `n`. The plan is never committed.
-    let _cancelled_plan = manager
-        .plan_install(&roots(&["logger"]))
-        .expect("plan ok");
+    let _cancelled_plan = manager.plan_install(&roots(&["logger"])).expect("plan ok");
 
     assert_eq!(snapshot(&manager), before, "cancel must not change state");
 }
@@ -454,8 +465,8 @@ fn scenario_18_duplicate_dependencies_are_ignored() {
 #[test]
 fn scenario_19_manifest_array_format_installs() {
     let mut manager = default_manager();
-    let manifest = Manifest::parse_str(r#"{"dependencies": ["ui", "logger"]}"#)
-        .expect("manifest must parse");
+    let manifest =
+        Manifest::parse_str(r#"{"dependencies": ["ui", "logger"]}"#).expect("manifest must parse");
     let plan = manager
         .plan_install(manifest.dependencies())
         .expect("plan ok");
@@ -463,10 +474,7 @@ fn scenario_19_manifest_array_format_installs() {
 
     assert!(manager.installed().contains("ui"));
     assert!(manager.installed().contains("logger"));
-    assert_eq!(
-        manager.installed().mode_of("ui"),
-        Some(InstallMode::Direct)
-    );
+    assert_eq!(manager.installed().mode_of("ui"), Some(InstallMode::Direct));
     assert_eq!(
         manager.installed().mode_of("logger"),
         Some(InstallMode::Direct)
@@ -483,10 +491,8 @@ fn scenario_19_manifest_array_format_installs() {
 #[test]
 fn scenario_20_manifest_object_format_installs() {
     let mut manager = default_manager();
-    let manifest = Manifest::parse_str(
-        r#"{"dependencies": {"ui": "^1.0.0", "logger": "^2.0.0"}}"#,
-    )
-    .expect("manifest must parse");
+    let manifest = Manifest::parse_str(r#"{"dependencies": {"ui": "^1.0.0", "logger": "^2.0.0"}}"#)
+        .expect("manifest must parse");
     let plan = manager
         .plan_install(manifest.dependencies())
         .expect("plan ok");
@@ -505,20 +511,14 @@ fn scenario_20_manifest_object_format_installs() {
 
 #[test]
 fn scenario_21_manifest_root_order_is_preserved() {
-    let mut manager =
-        manager_from_json(r#"{"zeta": [], "alpha": [], "mid": []}"#);
+    let mut manager = manager_from_json(r#"{"zeta": [], "alpha": [], "mid": []}"#);
     // Declaration order is zeta, alpha, mid - NOT alphabetical.
-    let manifest = Manifest::parse_str(
-        r#"{"dependencies": {"zeta": "1", "alpha": "2", "mid": "3"}}"#,
-    )
-    .expect("manifest must parse");
+    let manifest =
+        Manifest::parse_str(r#"{"dependencies": {"zeta": "1", "alpha": "2", "mid": "3"}}"#)
+            .expect("manifest must parse");
     assert_eq!(
         manifest.dependencies(),
-        &[
-            "zeta".to_string(),
-            "alpha".to_string(),
-            "mid".to_string()
-        ]
+        &["zeta".to_string(), "alpha".to_string(), "mid".to_string()]
     );
     let plan = manager
         .plan_install(manifest.dependencies())
@@ -529,8 +529,7 @@ fn scenario_21_manifest_root_order_is_preserved() {
         .map(|target| target.name())
         .collect();
     assert_eq!(ordered, vec!["zeta", "alpha", "mid"]);
-    let planned_roots: Vec<&str> =
-        plan.roots().iter().map(String::as_str).collect();
+    let planned_roots: Vec<&str> = plan.roots().iter().map(String::as_str).collect();
     assert_eq!(planned_roots, vec!["zeta", "alpha", "mid"]);
     manager.commit_install(plan, HistoryKind::InstallJson);
 }
@@ -549,8 +548,7 @@ fn scenario_22_invalid_manifest_is_rejected_without_state_change() {
     assert!(matches!(error, AppError::InvalidManifest { .. }));
 
     // A manifest with an unsupported `dependencies` type is rejected too.
-    let error =
-        Manifest::parse_str(r#"{"dependencies": 5}"#).expect_err("must fail");
+    let error = Manifest::parse_str(r#"{"dependencies": 5}"#).expect_err("must fail");
     assert!(matches!(error, AppError::InvalidManifest { .. }));
 
     // No plan was created, so the state is unchanged.
@@ -567,8 +565,7 @@ fn scenario_23_empty_manifest_changes_nothing() {
     install_confirmed(&mut manager, &["app"]);
     let before = snapshot(&manager);
 
-    let manifest = Manifest::parse_str(r#"{"dependencies": []}"#)
-        .expect("manifest must parse");
+    let manifest = Manifest::parse_str(r#"{"dependencies": []}"#).expect("manifest must parse");
     assert!(manifest.is_empty());
     // The View stops here: no plan, no confirmation, no history entry.
     // (For robustness we check that even planning yields a no-op.)
@@ -588,8 +585,8 @@ fn scenario_23_empty_manifest_changes_nothing() {
 
 #[test]
 fn scenario_24_missing_manifest_file_is_reported() {
-    let error = Manifest::read_file("definitely-missing-package.json")
-        .expect_err("missing file must fail");
+    let error =
+        Manifest::read_file("definitely-missing-package.json").expect_err("missing file must fail");
     match error {
         AppError::ManifestFile { message } => {
             assert!(message.contains("not found"), "message: {message}");
@@ -674,8 +671,8 @@ fn manifest_install_can_mix_new_packages_and_promotion() {
     install_confirmed(&mut manager, &["app"]);
     // `ui` is installed as a dependency; the manifest requests it directly
     // together with the new package `logger` in one atomic operation.
-    let manifest = Manifest::parse_str(r#"{"dependencies": ["ui", "logger"]}"#)
-        .expect("manifest must parse");
+    let manifest =
+        Manifest::parse_str(r#"{"dependencies": ["ui", "logger"]}"#).expect("manifest must parse");
     let plan = manager
         .plan_install(manifest.dependencies())
         .expect("plan ok");
@@ -687,8 +684,5 @@ fn manifest_install_can_mix_new_packages_and_promotion() {
         .collect();
     assert_eq!(new_names, vec!["logger"]);
     manager.commit_install(plan, HistoryKind::InstallJson);
-    assert_eq!(
-        manager.installed().mode_of("ui"),
-        Some(InstallMode::Direct)
-    );
+    assert_eq!(manager.installed().mode_of("ui"), Some(InstallMode::Direct));
 }

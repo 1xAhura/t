@@ -1,9 +1,7 @@
 //! Controller: command coordination. The `PackageManager` is the single
 //! component the View talks to.
 
-use crate::controller::dependency_resolver::{
-    DependencyResolver, InstallPlan, RemovePlan,
-};
+use crate::controller::dependency_resolver::{DependencyResolver, InstallPlan, RemovePlan};
 use crate::errors::AppError;
 use crate::model::history::{CommandHistory, HistoryKind};
 use crate::model::installed_store::InstalledStore;
@@ -52,10 +50,7 @@ impl PackageManager {
     }
 
     /// Plans an installation (see [`DependencyResolver::plan_install`]).
-    pub fn plan_install(
-        &self,
-        roots: &[String],
-    ) -> Result<InstallPlan, AppError> {
+    pub fn plan_install(&self, roots: &[String]) -> Result<InstallPlan, AppError> {
         let resolver = DependencyResolver::new(&self.registry);
         resolver.plan_install(roots, &self.installed)
     }
@@ -72,11 +67,7 @@ impl PackageManager {
     /// `install-json`, `install-file`); the summary lists the requested
     /// roots. The store's `add` is idempotent, so the "never install twice"
     /// invariant cannot be violated even by a defective plan.
-    pub fn commit_install(
-        &mut self,
-        plan: InstallPlan,
-        kind: HistoryKind,
-    ) -> InstallOutcome {
+    pub fn commit_install(&mut self, plan: InstallPlan, kind: HistoryKind) -> InstallOutcome {
         // The history summary is built from the roots before the plan is
         // consumed by the loops below.
         let summary = join_names(plan.roots.iter());
@@ -103,7 +94,7 @@ impl PackageManager {
     /// Applies a validated removal plan and records one history entry.
     pub fn commit_remove(&mut self, plan: RemovePlan) -> RemoveOutcome {
         let mut removed = 0usize;
-        for name in plan.removal {
+        for name in plan.packages_to_remove {
             if self.installed.remove(&name).is_some() {
                 removed += 1;
             }
