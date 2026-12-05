@@ -1,0 +1,13 @@
+{
+  "app": ["ui", "net"],
+  "ui": ["core", "utils"],
+  "net": ["core"],
+  "core": ["z"],
+  "z": [],
+  "utils": [],
+  "logger": ["utils"],
+  "x": ["y"],
+  "y": ["x"],
+  "selfref": ["selfref"],
+  "broken": ["utils", "ghost"]
+}
